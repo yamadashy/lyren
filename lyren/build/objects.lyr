@@ -191,18 +191,20 @@ let owner_around : reached_graph -> bytes -> bytes -> u32 -> call_owner -> call_
   | own files marks row best -> match load_word files row with
     | 0    -> best
     | path -> (
-      let here := match get (marks, row / 12) with
+      let here := match get (marks, row / file_stride) with
         | 0 -> in_no_library
         | _ -> match in_package path with
           | on_its_own      -> in_no_library
           | in_member place -> owner_from own (buffer place) 0 0 in_no_library;
-      owner_around own files marks (row + 12) (better_owner best here)
+      owner_around own files marks (row + file_stride) (better_owner best here)
     )
 
 let import_graph_of : bytes -> import_graph :=
   | files -> import_graph (files, alloc (files_end files 0))
 
-// A file has 12 bytes in both tables.
+// The bytes of a file in the table of a unit and in that of its parts.
+let file_stride := 12
+
 let part_of_file : import_graph -> u32 -> import_part -> u32 :=
   | graph row part -> (
     let import_graph (_, known) := graph;
@@ -244,7 +246,7 @@ let imported_names : bytes -> u32 :=
 let importers_of : import_graph -> u32 -> bytes :=
   | graph path -> (
     let import_graph (files, _) := graph;
-    let marks := alloc (files_end files 0 / 12);
+    let marks := alloc (files_end files 0 / file_stride);
     let _     := mark_importers graph marks 0 (path, file_package path) [];
     marks
   )
@@ -267,10 +269,10 @@ let mark_importers : import_graph -> bytes -> u32 -> (u32, u32) -> [u32] -> u32 
         let more := match leads with
           | false -> names
           | true  -> (
-            let _ := put (marks, row / 12, 1);
+            let _ := put (marks, row / file_stride, 1);
             [part_of_file graph row its_module, ..names]
           );
-        mark_importers graph marks (row + 12) (path, package) more
+        mark_importers graph marks (row + file_stride) (path, package) more
       )
   )
 
@@ -317,7 +319,7 @@ let is_module_below : import_graph -> u32 -> bytes -> u32 -> u32 -> bool :=
           | false -> false;
         match below with
           | true  -> true
-          | false -> is_module_below graph (row + 12) links i n
+          | false -> is_module_below graph (row + file_stride) links i n
       )
   )
 

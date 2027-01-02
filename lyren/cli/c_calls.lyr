@@ -70,12 +70,16 @@ let quoted_calls : bytes -> bytes -> u32 -> u32 :=
 
 // A place behind the source is in none of its files.
 let first_place : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b word n i -> match true with
-    | _ when size b < i + n -> 4294967295
-    | _ when equal_chunk b i word 0 n -> match names_symbol b i with
-      | true  -> i
-      | false -> first_place b word n (i + 1)
-    | _                               -> first_place b word n (i + 1)
+  | b word n i -> match size b < i + n with
+    | true  -> 4294967295
+    | false -> (
+      let here := match equal_chunk b i word 0 n with
+        | true  -> names_symbol b i
+        | false -> false;
+      match here with
+        | true  -> i
+        | false -> first_place b word n (i + 1)
+    )
 
 let names_symbol : bytes -> u32 -> bool :=
   | b i -> match before_blanks b i with
@@ -199,7 +203,7 @@ let declaring_file : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       let end := part_end files parts at start;
       match end < place with
         | false -> path
-        | true  -> declaring_file files parts (at + 12) (end + 1) place
+        | true  -> declaring_file files parts (at + file_stride) (end + 1) place
     )
 
 // A command that takes files knows no target, so it brings no objects. Say which
@@ -249,26 +253,27 @@ let mentions_objects : u32 -> u32 -> bool :=
     let here := match optional (append dir (literal "/.config.lyr")) with
       | 0      -> false
       | source -> mentions (buffer source) "objects";
-    match true with
-      | _ when here          -> true
-      | _ when same dir root -> false
-      | _                    -> mentions_objects root (parent_dir dir)
+    match here with
+      | true  -> true
+      | false -> match same dir root with
+        | true  -> false
+        | false -> mentions_objects root (parent_dir dir)
   )
 
 let library_beside : bytes -> bytes -> u32 -> u32 -> u32 :=
   | files marks row first -> match load_word files row with
     | 0    -> first
     | path -> (
-      let here := match get (marks, row / 12) with
+      let here := match get (marks, row / file_stride) with
         | 0 -> of_no_library
         | _ -> library_of_file path;
       match here with
-        | of_no_library -> library_beside files marks (row + 12) first
+        | of_no_library -> library_beside files marks (row + file_stride) first
         | of_library_source label -> match label with
           | 0 -> 0
           | _ -> match first with
-            | 0 -> library_beside files marks (row + 12) label
-            | _ -> library_beside files marks (row + 12) first
+            | 0 -> library_beside files marks (row + file_stride) label
+            | _ -> library_beside files marks (row + file_stride) first
     )
 
 // The label is 0 if no library with the file as its source has objects.
