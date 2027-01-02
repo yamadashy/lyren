@@ -136,8 +136,22 @@ END
   provided zlibCompileFlags u64 'library := "z"'
   sed -i '' 's/1 </1.0 </' app/app.lyr
   provided CFAbsoluteTimeGetCurrent f64 'framework := "CoreFoundation"'
+  # An object that has the function as well would take its place, so this has to fail.
+  kit; sed '/^let env/d; /double/d' add.txt >> kit/add.lyr
+  sed -i '' 's/(f64)/(f64, u32)/' kit/add.lyr
+  sed -i '' 's/(asked)/(asked, kit_add)/; s/1.0 < asked ()/kit_add 2 3} ${&/' app/app.lyr
+  built app | grep -qx '5 true' || cat out.txt
+  twice='//kit:twin both define the C symbol CFAbsoluteTimeGetCurrent.'
+  name='CFAbsoluteTimeGetCurrent(void) { return 0; }'
+  for other in "double $name" "__attribute__((weak)) double $name" \
+    '__attribute__((common)) int CFAbsoluteTimeGetCurrent;'; do
+    echo "$(adds 'a + b') $other" > kit/add.c
+    built app | grep -qx "lyr: macOS and $twice" || cat out.txt
+  done
+  adds 'a + b' > kit/add.c
   cp add.txt kit/add.lyr
   cp app_main.txt app/app.lyr
+  built app > /dev/null
 fi
 
 said "another library with the source brings no object either"
@@ -253,7 +267,7 @@ done
 kit; built app
 
 said "the linker and no one before it refuses an object that ends too early"
-# The driver reads the symbols only for two files, which define one symbol here.
+# The driver reads the symbols for two files, which define one symbol here.
 app 'add, other'; adds 'a * b' | sed 's/^/unsigned kit_same(unsigned a) { return a; } /' > kit/add.c
 for kind in cut end; do
   kit "s/\\[\"c\", \"here.o\"/[\"$kind\", \"here.o\"/"

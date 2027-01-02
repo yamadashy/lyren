@@ -3,7 +3,7 @@
 // bytes, so each part is read only if it lies in the file.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
-let env.s0.mem.(alloc, bytes, get, size)
+let env.s0.mem.(alloc, bytes, get, put, size)
 
 // A file that a library brings: its label, where the file is, and its bytes.
 let object_file := new (u32, u32, u32)
@@ -53,17 +53,52 @@ let symbol_table := new (bytes, bytes, u32)
 
 // Refuse a symbol that two libraries define. Any linker refuses it as well, but names
 // the files and not the libraries. So tables that would fill the memory are left to it.
-let defined_once : [object_file] -> u32 :=
-  | files -> match files with
+// A symbol that macOS provides is another matter: the linker would take the one of an
+// object without a word. So these stand in front as if macOS were a library, too.
+let defined_once : [u32] -> [object_file] -> u32 :=
+  | provided files -> match files with
     | [] -> 0
-    | [_, ..others] -> match others with
-      | [] -> 0
+    | [_, ..others] -> match provided with
+      | [] -> match others with
+        | []       -> 0
+        | [_, .._] -> compare_tables files (symbol_tables files symbol_room)
       | [_, .._] -> (
         let tables := symbol_tables files symbol_room;
-        let slots  := slots_for (2 * count_symbols tables 0) 16;
-        let index  := symbol_index (alloc (12 * slots), slots, tables, files);
-        add_tables index tables 0
+        let macos  := object_file (literal "macOS", 0, 0);
+        compare_tables [macos, ..files] [provided_table provided, ..tables]
       )
+
+let compare_tables : [object_file] -> [symbol_table] -> u32 :=
+  | files tables -> (
+    let slots := slots_for (2 * count_symbols tables 0) 16;
+    let index := symbol_index (alloc (12 * slots), slots, tables, files);
+    add_tables index tables 0
+  )
+
+// The symbols as a table of Mach-O, where C has a _ in front of each name. The type 15
+// is that of a symbol in a section that others see.
+let provided_table : [u32] -> symbol_table :=
+  | provided -> (
+    let count := length_of_names provided 0;
+    let rows  := alloc (16 * count);
+    let texts := provided_texts provided rows 0 (literal "\x00");
+    symbol_table (rows, buffer texts, 16)
+  )
+
+let length_of_names : [u32] -> u32 -> u32 :=
+  | names n -> match names with
+    | []          -> n
+    | [_, ..rest] -> length_of_names rest (n + 1)
+
+let provided_texts : [u32] -> bytes -> u32 -> u32 -> u32 :=
+  | names rows at texts -> match names with
+    | [] -> texts
+    | [name, ..rest] -> (
+      let _    := store_word rows at (length texts);
+      let _    := put (rows, at + 4, 15);
+      let more := cat texts (literal "_") (append name (literal "\x00"));
+      provided_texts rest rows (at + 16) more
+    )
 
 // What the headers, symbols and names of all files may take together.
 let symbol_room := 4194304
@@ -210,36 +245,49 @@ let add_symbols : symbol_index -> symbol_table -> u32 -> u32 -> u32 :=
         let name := part_word symbols at;
         let _    := match name < size texts with
           | false -> 0
-          | true  -> match is_shared symbols at width with
-            | false -> 0
-            | true  -> symbol_hash texts name 0 |> add_symbol index texts number name;
+          | true  -> (
+            let kind := definition_of symbols at width;
+            match kind with
+              | no_definition -> 0
+              | _ -> symbol_hash texts name 0 |> add_symbol index texts number name kind
+          );
         add_symbols index one number (at + width)
       )
   )
 
-// Whether other files see the definition, and none may have another one. In Mach-O the
-// type of a symbol has bits for a debugger (224), what it is (14) and whether others
-// see it (1). It is in a section (7), has a fixed address (1) or stands for another
-// symbol (5), and 128 in the description of one in a section says that it is weak. In
-// ELF 1 stands for a global symbol, 0 for no section and 65522 for a common symbol.
-let is_shared : bytes -> u32 -> u32 -> bool :=
+// What a symbol defines for other files. None may have a second strong definition. A weak
+// or a common one gives way to that of another object, but not to one of macOS.
+let definition := (
+  | no_definition
+  | weak_definition
+  | strong_definition
+)
+
+// In Mach-O the type of a symbol has bits for a debugger (224), what it is (14) and
+// whether others see it (1). It is in a section (7), has a fixed address (1) or stands for
+// another symbol (5), and 128 in the description of one in a section says that it is weak.
+// One without a section (0) is common if it has a size. In ELF 1 stands for a global
+// symbol, 0 for no section and 65522 for a common symbol. Only macOS asks for weak ones.
+let definition_of : bytes -> u32 -> u32 -> definition :=
   | b at width -> (
     let kind := get (b, at + 4);
     match width with
       | 16 -> match true with
-        | _ when 31 < kind    -> false
-        | _ when kind % 2 = 0 -> false
+        | _ when 31 < kind    -> no_definition
+        | _ when kind % 2 = 0 -> no_definition
         | _ -> match kind / 2 % 8 with
-          | 7 -> get (b, at + 6) < 128
-          | 1 -> true
-          | 5 -> true
-          | _ -> false
+          | 7 when get (b, at + 6) < 128 -> strong_definition
+          | 7 -> weak_definition
+          | 1 -> strong_definition
+          | 5 -> strong_definition
+          | 0 when 0 < part_word b (at + 8) -> weak_definition
+          | _                               -> no_definition
       | _  -> match kind / 16 with
         | 1 -> match part_half b (at + 6) with
-          | 0     -> false
-          | 65522 -> false
-          | _     -> true
-        | _ -> false
+          | 0     -> no_definition
+          | 65522 -> no_definition
+          | _     -> strong_definition
+        | _ -> no_definition
   )
 
 let symbol_hash : bytes -> u32 -> u32 -> u32 :=
@@ -247,14 +295,15 @@ let symbol_hash : bytes -> u32 -> u32 -> u32 :=
     | 0 -> hash
     | x -> symbol_hash b (i + 1) (hash * 31 + x)
 
-let add_symbol : symbol_index -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | index texts number name hash -> (
+let add_symbol : symbol_index -> bytes -> u32 -> u32 -> definition -> u32 -> u32 :=
+  | index texts number name kind hash -> (
     let symbol_index (_, slots, _, _) := index;
-    add_symbol_from index texts number name hash (hash % slots)
+    add_symbol_from index texts number name kind hash (hash % slots)
   )
 
-let add_symbol_from : symbol_index -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | index texts number name hash slot -> (
+let add_symbol_from
+  : symbol_index -> bytes -> u32 -> u32 -> definition -> u32 -> u32 -> u32 :=
+  | index texts number name kind hash slot -> (
     let symbol_index (table, slots, tables, files) := index;
     let row   := 12 * slot;
     let other := load_word table row;
@@ -266,15 +315,36 @@ let add_symbol_from : symbol_index -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :
       )
       | _                                       -> false;
     match found with
-      | true  -> defined_twice files (load_word table (row + 4)) number texts name
+      | true  -> (
+        let first := load_word table (row + 4);
+        match is_weak kind with
+          | false -> defined_twice files first number texts name
+          | true  -> match is_macos files first with
+            | false -> 0
+            | true  -> defined_twice files first number texts name
+      )
       | false -> match other with
+        | 0 when is_weak kind -> 0
         | 0 -> (
           let _ := store_word table row (name + 1);
           let _ := store_word table (row + 4) number;
           store_word table (row + 8) hash
         )
-        | _ -> add_symbol_from index texts number name hash ((slot + 1) % slots)
+        | _ -> add_symbol_from index texts number name kind hash ((slot + 1) % slots)
   )
+
+let is_weak : definition -> bool :=
+  | kind -> match kind with
+    | weak_definition -> true
+    | _               -> false
+
+// Only macOS has no file.
+let is_macos : [object_file] -> u32 -> bool :=
+  | files number -> match number with
+    | 0 -> match files with
+      | [] -> false
+      | [object_file (_, path, _), .._] -> path = 0
+    | _ -> false
 
 let texts_of_file : [symbol_table] -> u32 -> bytes :=
   | tables i -> match tables with

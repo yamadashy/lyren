@@ -1,8 +1,9 @@
 // A program in the full dialect that calls functions of C. next_coda writes a list of
 // them in front of the module, which says for each where the joined source declares it.
-// Functions of a framework or a library of macOS are not in it. A program with a list is
-// kept twice: as that list with the object of Lyren, and linked. What a library brings is
-// only in the key of the second one. See ../build/objects.md.
+// Functions of a framework or a library of macOS have a - there, and there is no list with
+// these alone. A program with a list is kept twice: as that list with the object of Lyren,
+// and linked. What a library brings is only in the key of the second one. See
+// ../build/objects.md.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get, size)
@@ -60,8 +61,10 @@ let quoted_calls : bytes -> bytes -> u32 -> u32 :=
       let gap    := byte_after list (i + 1) 32;
       let symbol := record_bytes list (i + 1) (gap - 1);
       let quoted := cat (literal "\"") symbol (literal "\"");
-      let place  := digits (first_place source (buffer quoted) (length quoted) 0);
-      let line   := cat (record_bytes list i gap) place (lf 0);
+      let place  := match get (list, gap) with
+        | 45 -> literal "-"
+        | _  -> digits (first_place source (buffer quoted) (length quoted) 0);
+      let line := cat (record_bytes list i gap) place (lf 0);
       append line (quoted_calls list source (line_end list i + 1))
     )
 
@@ -131,7 +134,10 @@ let linked_program :
             | for_target _ -> 0;
           []
         )
-        | from_target (planned, target) -> target_objects planned target files calls;
+        | from_target (planned, target) -> (
+          let provided := provided_symbols (buffer (slice kept 0 end)) 0;
+          target_objects planned target files calls provided
+        );
       let key   := [literal "linked", ..object_digests objects input];
       let first := join (parent_dir path) (digest_of key 0);
       let (place, old) := kept_program first key;
@@ -157,16 +163,32 @@ let object_digests : [object_file] -> [u32] -> [u32] :=
     | [object_file (_, _, data), ..rest] ->
       [object_digest data, ..object_digests rest input]
 
-// Each line is a space, the symbol, a space and the place of its declaration.
+// Each line is a space, the symbol, a space and the place of its declaration, or a - for a
+// symbol that macOS provides.
 let calls_of : bytes -> bytes -> bytes -> u32 -> [c_call] :=
   | list files parts i -> match get (list, i) with
     | 0 -> []
     | _ -> (
-      let gap   := byte_after list (i + 1) 32;
-      let place := decimal_at list gap 0;
-      let path  := declaring_file files parts 0 0 place;
-      let call  := c_call (record_bytes list (i + 1) (gap - 1), path);
-      [call, ..calls_of list files parts (line_end list i + 1)]
+      let gap  := byte_after list (i + 1) 32;
+      let next := line_end list i + 1;
+      match get (list, gap) with
+        | 45 -> calls_of list files parts next
+        | _  -> (
+          let path := declaring_file files parts 0 0 (decimal_at list gap 0);
+          let call := c_call (record_bytes list (i + 1) (gap - 1), path);
+          [call, ..calls_of list files parts next]
+        )
+    )
+
+let provided_symbols : bytes -> u32 -> [u32] :=
+  | list i -> match get (list, i) with
+    | 0 -> []
+    | _ -> (
+      let gap  := byte_after list (i + 1) 32;
+      let next := line_end list i + 1;
+      match get (list, gap) with
+        | 45 -> [record_bytes list (i + 1) (gap - 1), ..provided_symbols list next]
+        | _  -> provided_symbols list next
     )
 
 // The path of the file whose part of the joined source has this place.

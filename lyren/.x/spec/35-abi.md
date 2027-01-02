@@ -313,8 +313,10 @@ let {pub} project := package (targets := [compiled, add])
    before. A file that is the source of no library belongs to those of its package whose
    source leads to it by imports. If one of them can provide the symbol, that is enough.
 6. Reject two objects that define one external symbol. Name the symbol and both libraries.
-   Weak and common symbols are no second definition. A driver may leave objects with very
-   large headers or symbol tables to the linker.
+   Weak and common symbols are no second definition. Reject an object as well that defines
+   the symbol of a reachable import with a framework or a library of macOS, also as a weak or
+   a common symbol, since a linker would take the one of the object without a word. A driver
+   may leave objects with very large headers or symbol tables to the linker.
 7. A command that takes files knows no `deps`. It names the library whose objects the program
    needs and how to build a target.
 

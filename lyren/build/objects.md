@@ -84,6 +84,7 @@ Each message names the library.
 | A program that reaches a C function of a library with objects, but without one for this target | Before the link |
 | A program that reaches a C function of a library with objects, but not the library through `deps` | Before the link |
 | One symbol that two libraries define. The message names both and the symbol. A weak or a common symbol is no second definition | Before the link |
+| A function that the program takes from a framework or a library of macOS, and that an object defines as well, even as a weak or a common symbol. The linker would take that one without a word | Before the link |
 | A command that takes a file, such as `lyr exec FILE`. It knows no target and so no `deps` | After compiling |
 
 A `foreign` declaration belongs to the library that has its file as the source. A file that no
@@ -97,11 +98,12 @@ defines is still an error of the linker.
 [c_calls.lyr](../cli/c_calls.lyr) keeps the two forms of a program. The driver has little
 memory. So it compares objects only until their headers, symbol tables and names take 4 MiB
 together. The linker still refuses a symbol that one of the others defines again, but names
-the files and not the libraries. The names of the functions that a program reaches come from
-the [compiler](../coda/README.md#native-calls). A unit so large that it is compiled
-[in parts](../cli/separate.lyr) cannot call C yet if a part other than the root has code. In
-one that can, the driver takes the first text `symbol := "NAME"` outside of a comment as the
-declaration. It finds none with an escape in the name or a comment in between,
-and then leaves a missing object to the linker.
+the files and not the libraries. It says nothing of one that macOS has as well. The names of
+the functions that a program reaches come from the
+[compiler](../coda/README.md#native-calls). A unit so large that it is compiled
+[in parts](../cli/separate.lyr) cannot call C yet if a part other than the root has code. In one
+that can, the driver takes the first text `symbol := "NAME"` outside of a comment as the
+declaration. It finds none with an escape in the name, a comment in between or a `//` in a
+string before it on its line, and then leaves a missing object to the linker.
 
 The [checks](tests/objects_checks.lyr) build, change and break a package with C code.

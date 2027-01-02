@@ -29,12 +29,17 @@ let library_row := new (u32, u32)
 // The files to link into a program of the target with these calls, each once. A library
 // comes before all that it depends on, and those without such an order between them
 // stand as in deps. In a workspace without objects nobody asks whose the calls are.
-let target_objects : planning -> u32 -> bytes -> [c_call] -> [object_file] :=
-  | planned target files calls -> (
+let target_objects :
+  planning -> u32 -> bytes -> [c_call] -> [u32] -> [object_file] :=
+  | planned target files calls provided -> (
     let planning (graph := graph, ..) := planned;
     match lists_objects (buffer graph) 0 with
       | false -> []
-      | true  -> reached_objects planned target files calls
+      | true  -> (
+        let objects := reached_objects planned target files calls;
+        let _       := defined_once provided objects;
+        objects
+      )
   )
 
 let lists_objects : bytes -> u32 -> bool :=
@@ -51,11 +56,9 @@ let reached_objects : planning -> u32 -> bytes -> [c_call] -> [object_file] :=
     let (_, row) := unit_at b 0 0 (buffer target, 0);
     let libraries := depended own (line_end b row + 1) [];
     let _         := check_calls own (import_graph_of files) calls 0;
-    let objects   := match has_object b libraries with
+    match has_object b libraries with
       | false -> []
-      | true  -> opened_objects own (generator_rows_of planned) libraries;
-    let _ := defined_once objects;
-    objects
+      | true  -> opened_objects own (generator_rows_of planned) libraries
   )
 
 // The package and the row of the unit with the label that starts at this place.

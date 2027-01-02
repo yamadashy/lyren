@@ -48,7 +48,7 @@ let main : u32 -> u32 :=
       | 0 -> (
         let _ := match load_word o out_imports_off with
           | 0 -> 0
-          | _ -> c_list b o 0;
+          | _ -> c_list b o;
         w2_write_module o f
       )
       | _ -> (

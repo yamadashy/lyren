@@ -271,7 +271,8 @@ let check_c_calls : bytes -> u32 :=
     check_provided dir apple "library := \"once\""
   )
 
-// A function that macOS provides has no line.
+// A function that macOS provides has a line without a place, and none if there is no
+// other one.
 let check_provided : bytes -> bytes -> bytes -> u32 :=
   | dir source field -> (
     let fields := append_bytes "\"ly_once\", ..sysv, " field;
@@ -279,7 +280,12 @@ let check_provided : bytes -> bytes -> bytes -> u32 :=
     let bare   := lowered_entry dir "c-provided" "PM"  given 0 true;
     let named  := lowered_entry dir "c-provided" "PMI" given 0 true;
     let other  := call_line given " ly_twice " "twice :";
-    require (same named (append_bytes other bare)) field
+    let wanted := append_bytes " ly_once -\n" (append_bytes other bare);
+    let _      := require (same named wanted) field;
+    let alone  := edited given "once 1 + twice 2 + twice 3" "once 1";
+    let none   := lowered_entry dir "c-provided" "PM"  alone 0 true;
+    let asked  := lowered_entry dir "c-provided" "PMI" alone 0 true;
+    require (same none asked) "a list with functions of macOS alone"
   )
 
 let call_line : bytes -> bytes -> bytes -> bytes :=
