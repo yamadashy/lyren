@@ -138,15 +138,18 @@ let w2_text_count := c_count + 4
 // How many of these rows are functions of the world of a component, see world_ask.lyr.
 let world_import_count := w2_text_count + 4 + 148 * import_limit
 
-let w2_arena_total     := 2406444 // world_import_count + 4
+// Where the source declares each import of C.
+let c_places       := world_import_count + 4
 
-let w2_gap_const       := 0
+let w2_arena_total := 2406956 // c_places + 4 * import_limit
 
-let w2_gap_type        := 1
+let w2_gap_const   := 0
 
-let w2_gap_func        := 2
+let w2_gap_type    := 1
 
-let w2_gap_feature     := 3
+let w2_gap_func    := 2
+
+let w2_gap_feature := 3
 
 // The flags of a function by their values.
 let w2_uses_memory  := 1

@@ -162,7 +162,10 @@ let out_sep_base_off    := out_sep_off + 68
 
 let out_sep_holds_off   := out_sep_off + 72
 
-let out_arena_size      := 321856 // out_sep_off + 80
+// 1 if the list of c_list stands in front of the module.
+let out_imports_off := out_sep_off + 76
+
+let out_arena_size  := 321856 // out_sep_off + 80
 
 let out_keep_entry : bytes -> u32 -> u32 -> u32 -> u32 :=
   | o index result effects -> (
