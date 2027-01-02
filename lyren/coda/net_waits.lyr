@@ -96,6 +96,12 @@ let net_round : bytes -> bytes -> u32 -> u32 -> u32 :=
     let span  := emit_binary e f op_and (emit_binary e f op_sub stop now at) mask at;
     let ready := net_sleep e f table bytes span at;
     let zero  := emit_const32 e f 0 at;
+    let lost  := ir_empty_block_at e f at;
+    let told  := ir_empty_block_at e f at;
+    let _     := host_when e f (emit_binary e f op_lt_s ready zero at) lost told;
+    let _     := ir_enter_block f lost;
+    let _     := net_untold e f low bytes span last at;
+    let _     := ir_enter_block f told;
     let over  := emit_binary e f op_or (emit_binary e f op_lt_s zero ready at)
       (emit_binary e f op_eq waits zero at) at;
     let _ := host_when e f over last look;
@@ -107,6 +113,34 @@ let net_round : bytes -> bytes -> u32 -> u32 -> u32 :=
     let _ := ir_enter_block f done;
     let _ := net_table e f (emit_ptr_from_u32 e f (net_word e f net_other_at) at) at;
     net_put e f net_other_at low
+  )
+
+// The system refuses a table with more rows than the process may have files, and another
+// question would get the same answer. So ask for each row alone, behind a millisecond of
+// the span, which is 0 in a round that may not sleep. A signal comes here as well.
+let net_untold : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f low bytes span last at -> (
+    // poll of macOS rounds up, so a whole millisecond would be two.
+    let most := emit_const64 e f 999999 0 at;
+    let less := emit_binary e f op_lt_u span most at;
+    let mask := emit_binary e f op_sub (emit_const64 e f 0 0 at)
+      (emit_unary e f op_extend_u less at) at;
+    let cut  := emit_binary e f op_and (emit_binary e f op_sub most span at) mask at;
+    let nap  := emit_binary e f op_sub most cut at;
+    let none := emit_const32 e f 0 at;
+    let _    := net_sleep e f (emit_ptr_from_u32 e f low at) none nap at;
+    let head := ir_new_i32_block  e f 1;
+    let some := ir_empty_block_at e f at;
+    let _    := ir_jump_one e f head bytes at;
+    let _    := ir_enter_block     f head;
+    let left := ir_blk_args_vstart f head;
+    let _    := host_when e f left some last;
+    let _    := ir_enter_block f some;
+    let one  := emit_const32 e f 8 at;
+    let rest := emit_binary e f op_sub left one at;
+    let row  := emit_ptr_from_u32 e f (emit_binary e f op_add low rest at) at;
+    let _    := net_sleep e f row one (emit_const64 e f 0 0 at) at;
+    ir_jump_one e f head rest at
   )
 
 // Wait at most for a span until a row is ready. The result is how many are, or an error
