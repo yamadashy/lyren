@@ -50,6 +50,13 @@ said "a program that calls it links each file once, and the next build is the sa
 built app; runs
 built app; runs
 
+said "the copy of an object is not written through a symlink"
+copy=$(find .work -name '*.1')
+rm "$copy" "${copy%.1}" "${copy%.1}.key"
+echo kept > victim; ln -s "$PWD/victim" "$copy"
+built app; cat victim
+rm "$copy"; built app > /dev/null; : > runs
+
 said "other C code makes another program, and the old code the old one"
 adds 'a * b' > kit/add.c
 built app; runs
@@ -80,6 +87,18 @@ said "a command that takes a file links no objects"
 lyr exec app/app.lyr
 lyr build app/app.lyr --out app/out
 lyr exec app/plain.lyr
+
+said "a file with a function of the system needs nothing from above its workspace"
+# Nobody can read the configuration there. On Linux a program that root runs can.
+mkdir -p above/inner
+echo 'let' > above/.config.lyr; chmod 000 above/.config.lyr
+echo 'let env.std.build.(full, workspace)' > above/inner/.config.lyr
+echo 'let {pub} root := workspace (dialect := full)' >> above/inner/.config.lyr
+sed 's/"kit_add"/"abs"/; s/u32 -> u32 -> u32 := m/u32 -> u32 := m/' add.txt > above/inner/part.lyr
+sed 's/deps.kit.add.(kit_add)/part.(kit_add)/; s/kit_add 2 3/kit_add 5/' app_main.txt \
+  > above/inner/main.lyr
+lyr exec above/inner/main.lyr
+rm -rf above
 
 said "a program for another machine is an object that nobody has linked yet"
 # Only a Mac checks this, and says nothing if it is so. Its type in the header is 1. Linux
@@ -138,9 +157,10 @@ cp add.txt kit/add.lyr
 
 said "so does one in a unit so long that it is compiled in parts"
 lines() { awk 'BEGIN { for (i = 0; i < 300000; i++) print "" }'; }
-# A file in front of the declaration has the name as well.
+# A file in front of the declaration has the name as well, and its text in a comment.
 { echo 'let env.package.twin.(one)'; sed '/^let {pub} double/d' add.txt; lines; } > kit/add.lyr
-{ echo '// This is not where "kit_add" is from.'; echo 'let {pub} one := 1'; } > kit/twin.lyr
+{ echo '// This is not where "kit_add" is from.'; echo 'let {pub} one := 1 // symbol := "kit_add"'; } \
+  > kit/twin.lyr
 { cat app_main.txt; lines; } > app/app.lyr
 built app
 kit "/^    (target := \"$here\"/d"; built app
@@ -185,6 +205,11 @@ kit 's/targets := \[here, /targets := [/'
 built app; built plain
 rm kit/here.o
 built app
+# A workspace without a program and without a generator does not build it either.
+cp app/.config.lyr app_config
+sed -i.old 's/targets := .*/targets := [])/' app/.config.lyr
+kit 's/targets := .*/targets := [add])/; s/deps    := \[twin\],//'; lyr build
+cp app_config app/.config.lyr
 
 said "the planner refuses these for every program"
 kit 's,file := "here.o",file := "../here.o",'; built plain
@@ -199,4 +224,10 @@ done
 kit; built app
 
 said "the linker and no one before it refuses an object that ends too early"
-kit 's/\["c", "here.o"/["cut", "here.o"/'; built app | sed -n '/^lyr: \/\//p; /^exit/p'
+# The driver reads the symbols only for two files, which define one symbol here.
+app 'add, other'; adds 'a * b' | sed 's/^/unsigned kit_same(unsigned a) { return a; } /' > kit/add.c
+for kind in cut end; do
+  kit "s/\\[\"c\", \"here.o\"/[\"$kind\", \"here.o\"/"
+  built app | sed -n '/^lyr: \/\//p; /^exit/p'
+done
+app add; adds 'a + b' > kit/add.c

@@ -100,8 +100,8 @@ together. The linker still refuses a symbol that one of the others defines again
 the files and not the libraries. The names of the functions that a program reaches come from
 the [compiler](../coda/README.md#native-calls). A unit so large that it is compiled
 [in parts](../cli/separate.lyr) cannot call C yet if a part other than the root has code. In
-one that can, the driver takes the first text `symbol := "NAME"` as the declaration, also if
-it stands in a comment. It finds none with an escape in the name or a comment in between,
+one that can, the driver takes the first text `symbol := "NAME"` outside of a comment as the
+declaration. It finds none with an escape in the name or a comment in between,
 and then leaves a missing object to the linker.
 
 The [checks](tests/objects_checks.lyr) build, change and break a package with C code.

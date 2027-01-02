@@ -79,8 +79,18 @@ let names_symbol : bytes -> u32 -> bool :=
     | end when end < 2 -> false
     | end when equal_chunk b (end - 2) ":=" 0 2 -> match before_blanks b (end - 2) with
       | stop when stop < 6 -> false
-      | stop               -> equal_chunk b (stop - 6) "symbol" 0 6
+      | stop when equal_chunk b (stop - 6) "symbol" 0 6 -> outside_comment b stop
+      | _                                               -> false
     | _                                         -> false
+
+// Whether no // stands in front of this place on its line.
+let outside_comment : bytes -> u32 -> bool :=
+  | b i -> match i < 2 with
+    | true  -> true
+    | false -> match get (b, i - 1) with
+      | 10 -> true
+      | 47 when get (b, i - 2) = 47 -> false
+      | _                           -> outside_comment b (i - 1)
 
 let before_blanks : bytes -> u32 -> u32 :=
   | b i -> match i with
@@ -123,7 +133,7 @@ let linked_program :
         )
         | from_target (planned, target) -> target_objects planned target files calls;
       let key   := [literal "linked", ..object_digests objects input];
-      let first := join_leaf path (digest_of key 0);
+      let first := join (parent_dir path) (digest_of key 0);
       let (place, old) := kept_program first key;
       match length old with
         | 0 -> (
@@ -139,9 +149,6 @@ let linked_program :
         )
         | _ -> (place, old, state)
     )
-
-let join_leaf : u32 -> u32 -> u32 :=
-  | path leaf -> cat (parent_dir path) (literal "/") leaf
 
 // The order of the objects counts as well.
 let object_digests : [object_file] -> [u32] -> [u32] :=
@@ -194,7 +201,7 @@ let check_alone : bytes -> [c_call] -> u32 -> u32 :=
 // file, as for a target, and then all of them have to have objects. The root may call
 // what every system has.
 let library_around : bytes -> u32 -> u32 :=
-  | files path -> match whole_path path |> parent_dir |> objects_around with
+  | files path -> match objects_around path with
     | false -> 0
     | true  -> match library_of_file path with
       | of_library_source label -> label
@@ -202,16 +209,26 @@ let library_around : bytes -> u32 -> u32 :=
         | true  -> 0
         | false -> library_beside files (importers_of files path) 0 0
 
-// Whether the text of a configuration in the directory or around it has the field at
-// all. Without one nobody asks whose the calls are.
+// Whether the text of a configuration around the file has the field at all. Without one
+// nobody asks whose the calls are. Nothing outside of the workspace counts.
 let objects_around : u32 -> bool :=
-  | dir -> match dir with
-    | 0 -> false
-    | _ -> match optional (append dir (literal "/.config.lyr")) with
-      | 0 -> objects_around (parent_dir dir)
-      | source -> match mentions (buffer source) "objects" with
-        | true  -> true
-        | false -> objects_around (parent_dir dir)
+  | path -> (
+    let (root, _, _, _) := member_site path;
+    match root with
+      | 0 -> false
+      | _ -> mentions_objects root (whole_path path |> parent_dir)
+  )
+
+let mentions_objects : u32 -> u32 -> bool :=
+  | root dir -> (
+    let here := match optional (append dir (literal "/.config.lyr")) with
+      | 0      -> false
+      | source -> mentions (buffer source) "objects";
+    match true with
+      | _ when here          -> true
+      | _ when same dir root -> false
+      | _                    -> mentions_objects root (parent_dir dir)
+  )
 
 let library_beside : bytes -> bytes -> u32 -> u32 -> u32 :=
   | files marks row first -> match load_word files row with

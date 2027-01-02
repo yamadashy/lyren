@@ -26,11 +26,17 @@ let run_generators : planning -> u32 :=
 let generator_rows_of : planning -> generator_rows :=
   | planned -> (
     let planning (dir := dir, graph := graph, ..) := planned;
-    let text := match has_generator (buffer graph) 0 with
+    let text := match has_steps (buffer graph) 0 with
       | false -> 0
       | true  -> plan_alone planned (literal "@steps");
     generator_rows (dir, buffer text, text)
   )
+
+// An object without a generator needs the planner as well, which refuses it.
+let has_steps : bytes -> u32 -> bool :=
+  | b i -> match has_generator b i with
+    | true  -> true
+    | false -> lists_objects b i
 
 let has_generator : bytes -> u32 -> bool :=
   | b i -> match get (b, i) with

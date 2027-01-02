@@ -115,6 +115,7 @@ let macho_table : u32 -> u32 -> bytes -> u32 -> (symbol_table, u32) :=
     | n when n < 8 -> (no_symbols, room)
     | n when size commands - at < n -> (no_symbols, room)
     | n -> match part_word commands at with
+      | 2 when n < 24 -> (no_symbols, room)
       | 2 -> (
         let symbols := (part_word commands (at + 8), 16 * part_word commands (at + 12));
         let texts   := (part_word commands (at + 16), part_word commands (at + 20));
@@ -146,10 +147,12 @@ let elf_table : u32 -> u32 -> bytes -> u32 -> (symbol_table, u32) :=
       )
       | _ -> elf_table data room sections (at + 64)
 
-// Each pair has the place of a part in the file and its length.
+// Each pair has the place of a part in the file and its length. A table that ends inside
+// of a symbol is left to the linker.
 let table_of :
   u32 -> u32 -> (u32, u32) -> (u32, u32) -> u32 -> (symbol_table, u32) :=
   | data room (first, n) (start, more) width -> match true with
+    | _ when 0 < n % width       -> (no_symbols, room)
     | _ when room < n            -> (no_symbols, 0)
     | _ when room - n < more     -> (no_symbols, 0)
     | _ when room - n - more < 2 -> (no_symbols, 0)

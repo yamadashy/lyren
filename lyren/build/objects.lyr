@@ -408,12 +408,14 @@ let waits_for_program : bytes -> u32 -> bool :=
 // Put the objects beside the program, with a number behind its name, and return the
 // words with which the linker finds them there. So it reads the bytes that are in the
 // key, whatever another command writes at the same time, and no name of a file means
-// something to it. What removes an old program from the cache removes them as well.
+// something to it. What removes an old program from the cache removes them as well. A
+// symlink in such a place is refused, as for the program.
 let placed_objects : u32 -> [object_file] -> u32 -> u32 :=
   | program objects n -> match objects with
     | [] -> literal ""
     | [object_file (_, _, data), ..rest] -> (
-      let path := cat program (literal ".") (digits n);
+      let leaf := cat (basename program) (literal ".") (digits n);
+      let path := join (parent_dir program) leaf;
       let _    := save path data;
       let word := append (literal argument_mark) (linker_path_of path);
       append word (placed_objects program rest (n + 1))

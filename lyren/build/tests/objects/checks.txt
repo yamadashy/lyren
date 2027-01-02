@@ -16,6 +16,10 @@ value ()
 5
 value ()
 0
+== the copy of an object is not written through a symlink
+lyr: Expected a relative workspace path outside .x, without symlinks.
+exit 1
+kept
 == other C code makes another program, and the old code the old one
    Built  kit/here.o
    Built  .work/dev/app/app through Coda
@@ -56,6 +60,9 @@ exit 1
 lyr: kit/add.lyr calls kit_add of C, which needs the objects of //kit:add. A command that takes a file links none. Build a target that has //kit:add in its deps, as in lyr build //PACKAGE:NAME.
 exit 1
 42
+value ()
+== a file with a function of the system needs nothing from above its workspace
+5
 value ()
 == a program for another machine is an object that nobody has linked yet
 == no entry for the target
@@ -131,6 +138,8 @@ lyr: //kit:twin needs here.o for HERE, but no generated target of its package wr
 exit 1
 lyr: //kit:twin needs here.o for HERE, but no generated target of its package writes that file.
 exit 1
+lyr: //kit:add needs here.o for HERE, but no generated target of its package writes that file.
+exit 1
 == the planner refuses these for every program
 kit/.config.lyr:28:5  error[C5] Invalid value
   | let twin := lib (name := "twin", objects := [(target := "HERE", file := "../here.o")])
@@ -172,4 +181,5 @@ exit 1
 5
 value ()
 == the linker and no one before it refuses an object that ends too early
+exit 1
 exit 1
