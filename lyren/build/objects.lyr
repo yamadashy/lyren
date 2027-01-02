@@ -205,42 +205,6 @@ let import_graph_of : bytes -> import_graph :=
 // The bytes of a file in the table of a unit and in that of its parts.
 let file_stride := 12
 
-let part_of_file : import_graph -> u32 -> import_part -> u32 :=
-  | graph row part -> (
-    let import_graph (_, known) := graph;
-    let at := match part with
-      | its_module  -> row
-      | its_package -> row + 4
-      | its_imports -> row + 8;
-    match load_word known at with
-      | 0    -> (
-        let text := read_part graph row part;
-        let _    := store_word known at text;
-        text
-      )
-      | text -> text
-  )
-
-let read_part : import_graph -> u32 -> import_part -> u32 :=
-  | graph row part -> (
-    let import_graph (files, _) := graph;
-    let path := load_word files row;
-    match part with
-      | its_module  -> module_path (load_word files (suite_row files 0)) path
-      | its_package -> file_package path
-      | its_imports -> (
-        let links := imported_names (buffer (load_word files (row + 4)));
-        in_own_package links (part_of_file graph row its_package)
-      )
-  )
-
-let imported_names : bytes -> u32 :=
-  | source -> (
-    let none := literal "";
-    let (links, _, _) := links_through source 0 (size source) none none false;
-    links
-  )
-
 // The file and those of its package that lead to it by their imports, a byte for the
 // row of each. A file stands behind all that it imports, so one walk finds them.
 let importers_of : import_graph -> u32 -> bytes :=
@@ -274,6 +238,42 @@ let mark_importers : import_graph -> bytes -> u32 -> (u32, u32) -> [u32] -> u32 
           );
         mark_importers graph marks (row + file_stride) (path, package) more
       )
+  )
+
+let part_of_file : import_graph -> u32 -> import_part -> u32 :=
+  | graph row part -> (
+    let import_graph (_, known) := graph;
+    let at := match part with
+      | its_module  -> row
+      | its_package -> row + 4
+      | its_imports -> row + 8;
+    match load_word known at with
+      | 0    -> (
+        let text := read_part graph row part;
+        let _    := store_word known at text;
+        text
+      )
+      | text -> text
+  )
+
+let read_part : import_graph -> u32 -> import_part -> u32 :=
+  | graph row part -> (
+    let import_graph (files, _) := graph;
+    let path := load_word files row;
+    match part with
+      | its_module  -> module_path (load_word files (suite_row files 0)) path
+      | its_package -> file_package path
+      | its_imports -> (
+        let links := imported_names (buffer (load_word files (row + 4)));
+        in_own_package links (file_package path)
+      )
+  )
+
+let imported_names : bytes -> u32 :=
+  | source -> (
+    let none := literal "";
+    let (links, _, _) := links_through source 0 (size source) none none false;
+    links
   )
 
 let names_any : import_graph -> bytes -> [u32] -> bool :=
