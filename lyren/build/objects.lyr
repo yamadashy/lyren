@@ -13,6 +13,16 @@ let c_call := new (u32, u32)
 // which a 1 marks each library that deps lead to.
 let reached_graph := new (planning, u32, bytes, bytes)
 
+// The files of a unit, and for each what import_part gives, which is 0 before somebody
+// asks. The driver frees no memory, so it reads the imports of a file only once.
+let import_graph := new (bytes, bytes)
+
+let import_part  := (
+  | its_module
+  | its_package
+  | its_imports
+)
+
 // The rows of a package and of a library in it.
 let library_row := new (u32, u32)
 
@@ -40,7 +50,7 @@ let reached_objects : planning -> u32 -> bytes -> [c_call] -> [object_file] :=
     let own := reached_graph (planned, target, b, alloc (size b));
     let (_, row) := unit_at b 0 0 (buffer target, 0);
     let libraries := depended own (line_end b row + 1) [];
-    let _         := check_calls own files calls 0;
+    let _         := check_calls own (import_graph_of files) calls 0;
     let objects   := match has_object b libraries with
       | false -> []
       | true  -> opened_objects own (generator_rows_of planned) libraries;
@@ -127,10 +137,11 @@ let call_owner := (
 
 // A file mostly has several calls one after the other, and one answer. The root of the
 // target is in no library, and a file outside of the workspace is in none either.
-let check_calls : reached_graph -> bytes -> [c_call] -> u32 -> u32 :=
-  | own files calls last -> match calls with
+let check_calls : reached_graph -> import_graph -> [c_call] -> u32 -> u32 :=
+  | own imports calls last -> match calls with
     | [] -> 0
     | [c_call (symbol, path), ..rest] -> (
+      let import_graph (files, _) := imports;
       let root := load_word files (suite_row files 0);
       let _    := match path with
         | 0 -> 0
@@ -138,19 +149,19 @@ let check_calls : reached_graph -> bytes -> [c_call] -> u32 -> u32 :=
         | _ when same path root -> 0
         | _ -> match in_package path with
           | on_its_own      -> 0
-          | in_member place -> check_call own files (buffer place) symbol path;
-      check_calls own files rest path
+          | in_member place -> check_call own imports (buffer place) symbol path;
+      check_calls own imports rest path
     )
 
 // No configuration names a file that a library only imports. Such a file belongs to the
 // libraries whose sources lead to it.
-let check_call : reached_graph -> bytes -> bytes -> u32 -> u32 -> u32 :=
-  | own files place symbol path -> (
+let check_call : reached_graph -> import_graph -> bytes -> u32 -> u32 -> u32 :=
+  | own imports place symbol path -> (
     let named := owner_from own place 0 0 in_no_library;
     let found := match named with
       | in_no_library -> (
-        let marks := importers_of files path;
-        owner_around own files marks 0 in_no_library
+        let import_graph (files, _) := imports;
+        owner_around own files (importers_of imports path) 0 in_no_library
       )
       | _             -> named;
     let reached_graph (_, target, graph, _) := own;
@@ -185,59 +196,127 @@ let owner_around : reached_graph -> bytes -> bytes -> u32 -> call_owner -> call_
       owner_around own files marks (row + 12) (better_owner best here)
     )
 
+let import_graph_of : bytes -> import_graph :=
+  | files -> import_graph (files, alloc (files_end files 0))
+
+// A file has 12 bytes in both tables.
+let part_of_file : import_graph -> u32 -> import_part -> u32 :=
+  | graph row part -> (
+    let import_graph (_, known) := graph;
+    let at := match part with
+      | its_module  -> row
+      | its_package -> row + 4
+      | its_imports -> row + 8;
+    match load_word known at with
+      | 0    -> (
+        let text := read_part graph row part;
+        let _    := store_word known at text;
+        text
+      )
+      | text -> text
+  )
+
+let read_part : import_graph -> u32 -> import_part -> u32 :=
+  | graph row part -> (
+    let import_graph (files, _) := graph;
+    let path := load_word files row;
+    match part with
+      | its_module  -> module_path (load_word files (suite_row files 0)) path
+      | its_package -> file_package path
+      | its_imports -> (
+        let links := imported_names (buffer (load_word files (row + 4)));
+        in_own_package links (part_of_file graph row its_package)
+      )
+  )
+
+let imported_names : bytes -> u32 :=
+  | source -> (
+    let none := literal "";
+    let (links, _, _) := links_through source 0 (size source) none none false;
+    links
+  )
+
 // The file and those of its package that lead to it by their imports, a byte for the
 // row of each. A file stands behind all that it imports, so one walk finds them.
-let importers_of : bytes -> u32 -> bytes :=
-  | files path -> (
+let importers_of : import_graph -> u32 -> bytes :=
+  | graph path -> (
+    let import_graph (files, _) := graph;
     let marks := alloc (files_end files 0 / 12);
-    let _     := mark_importers files marks 0 (path, file_package path) [];
+    let _     := mark_importers graph marks 0 (path, file_package path) [];
     marks
   )
 
 // The names are those of the modules of all files with a mark.
-let mark_importers : bytes -> bytes -> u32 -> (u32, u32) -> [u32] -> u32 :=
-  | files marks row (path, package) names -> match load_word files row with
-    | 0   -> 0
-    | one -> (
-      let leads := match names with
-        | [] -> same one path
-        | [_, .._] -> match same (file_package one) package with
-          | false -> false
-          | true  -> imports_any (load_word files (row + 4)) package names;
-      let more := match leads with
-        | false -> names
-        | true  -> (
-          let root := load_word files (suite_row files 0);
-          let _    := put (marks, row / 12, 1);
-          [module_path root one, ..names]
-        );
-      mark_importers files marks (row + 12) (path, package) more
-    )
-
-let imports_any : u32 -> u32 -> [u32] -> bool :=
-  | source package names -> (
-    let text := buffer source;
-    let none := literal "";
-    let (links, _, _) := links_through text 0 (size text) none none false;
-    names_any (buffer (in_own_package links package)) names
+let mark_importers : import_graph -> bytes -> u32 -> (u32, u32) -> [u32] -> u32 :=
+  | graph marks row (path, package) names -> (
+    let import_graph (files, _) := graph;
+    match load_word files row with
+      | 0   -> 0
+      | one -> (
+        let leads := match names with
+          | [] -> same one path
+          | [_, .._] -> match same (part_of_file graph row its_package) package with
+            | false -> false
+            | true  -> (
+              let links := buffer (part_of_file graph row its_imports);
+              names_any graph links names
+            );
+        let more := match leads with
+          | false -> names
+          | true  -> (
+            let _ := put (marks, row / 12, 1);
+            [part_of_file graph row its_module, ..names]
+          );
+        mark_importers graph marks (row + 12) (path, package) more
+      )
   )
 
-let names_any : bytes -> [u32] -> bool :=
-  | links names -> match names with
+let names_any : import_graph -> bytes -> [u32] -> bool :=
+  | graph links names -> match names with
     | [] -> false
-    | [name, ..rest] -> match lists_module links 0 (buffer name) (length name) with
+    | [name, ..rest] -> match lists_module graph links 0 name with
       | true  -> true
-      | false -> names_any links rest
+      | false -> names_any graph links rest
 
-// Each line is a module, or one with a name of it behind a dot.
-let lists_module : bytes -> u32 -> bytes -> u32 -> bool :=
-  | links i name n -> match get (links, i) with
+// Each line is a module, or one with a name of it behind a dot. That name can be a module
+// of its own.
+let lists_module : import_graph -> bytes -> u32 -> u32 -> bool :=
+  | graph links i name -> match get (links, i) with
     | 0 -> false
-    | _ when equal_chunk links i name 0 n -> match get (links, i + n) with
+    | _ -> (
+      let passes := match line_has_module links i name with
+        | false -> true
+        | true  -> is_module_below graph 0 links i (length name);
+      match passes with
+        | true  -> lists_module graph links (line_end links i + 1) name
+        | false -> true
+    )
+
+// Whether the line starts with all parts of the name.
+let line_has_module : bytes -> u32 -> u32 -> bool :=
+  | links i name -> match equal_chunk links i (buffer name) 0 (length name) with
+    | false -> false
+    | true  -> match get (links, i + length name) with
       | 10 -> true
       | 46 -> true
-      | _  -> lists_module links (line_end links i + 1) name n
-    | _ -> lists_module links (line_end links i + 1) name n
+      | _  -> false
+
+// Whether a file of the unit is a module with more parts of the line than these n bytes.
+let is_module_below : import_graph -> u32 -> bytes -> u32 -> u32 -> bool :=
+  | graph row links i n -> (
+    let import_graph (files, _) := graph;
+    match load_word files row with
+      | 0 -> false
+      | _ -> (
+        let other := part_of_file graph row its_module;
+        let below := match n < length other with
+          | true  -> line_has_module links i other
+          | false -> false;
+        match below with
+          | true  -> true
+          | false -> is_module_below graph (row + 12) links i n
+      )
+  )
 
 // What the libraries say that have the file at this place as their source.
 let owner_from : reached_graph -> bytes -> u32 -> u32 -> call_owner -> call_owner :=

@@ -153,6 +153,35 @@ kit; built app
 kit "/^    (target := \"$here\"/d"; built app
 kit; lyr exec app/app.lyr
 kit 's/other\])/other, user])/'; lyr build //kit:user
+# Twin leads to a module below that one and not to it, so its object does not count.
+mkdir kit/calls
+echo 'let {pub} one := 1' > kit/calls/child.lyr
+echo 'let {pub} env.package.calls.child.(one)' > kit/twin.lyr
+echo 'let {pub} env.package.twin.(one)' >> kit/add.lyr
+kit "/^    (target := \"$here\"/d"; built app
+rm -r kit/calls
+# Sources are read once, as the driver has little memory.
+{
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+    sed "s/kit_add/kit_$i/g; /double/d" add.txt > kit/calls$i.lyr
+    echo "let {pub} env.package.calls$i.(kit_$i)"
+  done
+  awk 'BEGIN { for (i = 0; i < 9000; i++) print "// A comment makes this source a long one, which takes much room." }'
+} > kit/add.lyr
+{
+  echo 'let env.std.io.(println)'
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+    echo "let env.deps.kit.add.(kit_$i)"
+    adds 'a + b' | sed "s/kit_add/kit_$i/" >> many.c
+    echo "    let _ := kit_$i 1 2;" >> many.txt
+  done
+  echo 'let main :='; echo '  | () -> ('; cat many.txt; echo '    println "${kit_1 1 2}"'; echo '  )'
+} > app/app.lyr
+cp kit/add.c add.c; cp many.c kit/add.c
+kit; built app
+cp add.c kit/add.c; rm kit/calls[0-9]*.lyr
+echo 'let {pub} one := 1' > kit/twin.lyr
+cp app_main.txt app/app.lyr
 cp add.txt kit/add.lyr
 
 said "so does one in a unit so long that it is compiled in parts"

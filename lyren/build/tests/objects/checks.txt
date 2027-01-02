@@ -89,7 +89,14 @@ lyr: kit/calls.lyr calls kit_add of C, which needs the objects of //kit:add. A c
 exit 1
 lyr: kit/calls.lyr calls kit_add of C, which needs the objects of //kit:add. Add //kit:add to the deps of //kit:user.
 exit 1
+lyr: //kit:add calls kit_add of C and has objects, but none for HERE.
+exit 1
+   Built  kit/here.o
+   Built  .work/dev/app/app through Coda
+3
+value ()
 == so does one in a unit so long that it is compiled in parts
+   Built  kit/here.o
    Built  .work/dev/app/app through Coda
 5
 value ()
