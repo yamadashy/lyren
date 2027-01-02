@@ -7,11 +7,14 @@ let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
 // The first extra field after failure. Only an import may add the framework of macOS that
-// has the symbol and defines, in this order.
+// has the symbol, signature and defines, in this order.
 let extra_metadata : bytes -> u32 -> bool -> u32 :=
   | b next comes_in -> match comes_in with
     | false -> next
-    | true  -> behind_field b (behind_field b next "framework") "defines"
+    | true  -> (
+      let behind := behind_field b (behind_field b next "framework") "signature";
+      behind_field b behind "defines"
+    )
 
 // The field behind this one if it has the name, or else this one. Zero is no field.
 let behind_field : bytes -> u32 -> bytes -> u32 :=
@@ -44,7 +47,7 @@ let check_framework : bytes -> bytes -> u32 -> u32 -> u32 :=
 // Check the number behind the failure policy, if there is one.
 let check_defined : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
   | b e failure arrow board ->
-    match behind_field b (next_sibling b failure) "framework" with
+    match extra_named b (next_sibling b failure) "defines" with
     | 0     -> 0
     | field -> (
       let number := bound_value b e field;
@@ -91,6 +94,24 @@ let result_bits : bytes -> u32 -> bool -> u32 :=
     | _ -> match integer_form e t % integer_signed with
       | 0     -> bits_unknown
       | width -> width
+
+// A function such as objc_msgSend has no signature of its own, since it calls another one
+// with the inputs that it gets. signature := "varies" says so. No type is known that the
+// declared one could be compared with, so the caller takes that obligation.
+let check_varying : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e failure arrow at -> (
+    let field := extra_named b (next_sibling b failure) "signature";
+    match field with
+      | 0 -> 0
+      | _ -> (
+        let _ := expect_word b e field "varies";
+        check_obligation e arrow at true
+      )
+  )
+
+// The field signature of an import whose symbol this is, or zero. An export has none.
+let varying : bytes -> u32 -> u32 :=
+  | b symbol -> extra_named b (behind_failure b symbol) "signature"
 
 // The field behind the failure policy of an import whose symbol this is, or zero.
 let behind_failure : bytes -> u32 -> u32 :=

@@ -83,13 +83,18 @@ above. An import also admits `aarch64-macos` with `aapcs64` for Apple silicon.
 `framework` may follow them for `aarch64-macos`, the name of the
 [framework](../.x/spec/35-abi.md#macos-frameworks) that has the symbol. It is an
 identifier, so a path or an option of the linker is a type error at the field. Behind it
+`signature := "varies"` may stand for a function that has
+[no signature of its own](../.x/spec/35-abi.md#functions-whose-signature-varies), such as
+`objc_msgSend`. Any other word is a type error, and a declaration that does not name
+`unsafe` is an effect error at the signature. Then
 `defines` may stand, a literal for the low bits of the result that the
 function writes. Fewer than the result has are a type error at the number, so code that
 [writes one byte](../../tests/full/rules/memory/low_byte.lyr) gives no `u64`. The number is
 unsupported for a record, which no single register holds. A second import of the same
 symbol and target has to give the same type, effects and fields, or it is a type error at
-its symbol, see [ABI.LINK](../.x/tests/abi/link/repeated.lyr). An export of
-that symbol must lower to the same signature.
+its symbol, see [ABI.LINK](../.x/tests/abi/link/repeated.lyr). Imports whose signature
+varies may [differ in their types](../.x/tests/abi/link/varying.lyr). An export of
+that symbol must lower to the same signature, and is a type error if that varies.
 
 The signature is all that is known of the function. Without one the body is a type
 error, and so is a signature of no function. A

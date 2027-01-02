@@ -411,6 +411,7 @@ let same_value : bytes -> bytes -> u32 -> u32 -> bool :=
 
 // Whether two imports of a symbol for a target say the same: the type with its effects,
 // and what may stand behind the failure policy. The other fields have one value there.
+// The types, with their effects, may differ if both say that the signature varies.
 let same_import : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
   | b e i index other symbol -> (
     let left  := behind_failure b other;
@@ -418,12 +419,15 @@ let same_import : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
     match true with
       | _ when opposite (same_extra b e left right "framework") -> false
       | _ when opposite (same_extra b e left right "defines")   -> false
+      | _ when opposite (same_extra b e left right "signature") -> false
+      | _ when 0 < varying b symbol -> true
       | _ -> same_declared e (declaration_type e i) (declaration_type e index)
   )
 
 // Chapter 35 resolves one export per target and symbol, so a second one is rejected at
 // its symbol, whatever its subject. A second import is another name of the same function
-// of C if it says the same of it. An import and an export of one symbol have to agree.
+// of C if it says the same of it. An import and an export of one symbol have to agree, and
+// an export has a signature, so none of its imports varies.
 let check_unique : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b e index way symbol bits i -> match i < index with
     | false -> 0
@@ -432,8 +436,15 @@ let check_unique : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
       let at := node_start b (bound_value b e symbol);
       let _  := match true with
         | _ when earlier = binds_nothing  -> 0
-        | _ when opposite (earlier = way) -> check_agreement e i index at bits
-        | _ when way = binds_out          -> reject_rule e rule_type at
+        | _ when opposite (earlier = way) -> (
+          let taken := match way = binds_in with
+            | true  -> symbol
+            | false -> other;
+          match varying b taken with
+            | 0 -> check_agreement e i index at bits
+            | _ -> reject_rule e rule_type at
+        )
+        | _ when way = binds_out -> reject_rule e rule_type at
         | _ when same_import b e i index other symbol -> 0
         | _ when elaborate_failed e -> 0
         | _                         -> reject_rule e rule_type at;
@@ -617,6 +628,7 @@ let check_foreign : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         let _     := check_c_signature b e written arrow 0 at board;
         let _     := check_obligation e arrow at false;
         let _     := check_framework b e failure target;
+        let _     := check_varying b e failure arrow at;
         let _     := check_defined b e failure arrow board;
         check_symbol_fields b e index binds_in symbol target called bits
       )

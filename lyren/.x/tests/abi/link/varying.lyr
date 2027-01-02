@@ -1,0 +1,406 @@
+// ABI.LINK - 35, External boundaries, profile 1: a function without a signature of its own,
+// such as objc_msgSend. Its imports state one each and say that it varies.
+
+let different_types := (
+  id := "ABI.LINK.206",
+  source := raw """
+    let objc := (
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+      framework  := "Foundation",
+      signature  := "varies",
+    )
+
+    let make : u64 -> u64 -> u64 -> u64 / unsafe := foreign (
+      symbol := "objc_msgSend",
+      ..objc
+    )
+
+    let read : u64 -> u64 -> f64 / unsafe := foreign (symbol := "objc_msgSend", ..objc)
+
+    let stop : u64 -> u64 -> () / (unsafe, diverge) := foreign (
+      symbol := "objc_msgSend",
+      ..objc
+    )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+)
+
+let one_type := (
+  id := "ABI.LINK.207",
+  source := raw """
+    let one : u64 -> u64 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      signature  := "varies",
+    )
+
+    let two : u64 -> u64 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      signature  := "varies",
+    )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+)
+
+let arms := (
+  id := "ABI.LINK.208",
+  source := raw """
+    let one : u64 -> u64 / unsafe := match env.target.name with
+      | "aarch64_macos" ->
+        foreign (
+          symbol     := "ly_send",
+          target     := "aarch64-macos",
+          convention := "aapcs64",
+          failure    := "infallible",
+          signature  := "varies",
+        )
+
+    let two : u32 -> u32 / unsafe := match env.target.name with
+      | "aarch64_macos" ->
+        foreign (
+          symbol     := "ly_send",
+          target     := "aarch64-macos",
+          convention := "aapcs64",
+          failure    := "infallible",
+          signature  := "varies",
+        )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+)
+
+let only_first := (
+  id := "ABI.LINK.209",
+  source := raw """
+    let one : u64 -> u64 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+      signature  := "varies",
+    )
+
+    let two : u32 -> u32 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := abi_duplicate,
+    at := (line := 10, text := "\"ly_send\""),
+    message := "The second import gives the function one signature.",
+  ),
+)
+
+let only_second := (
+  id := "ABI.LINK.210",
+  source := raw """
+    let one : u64 -> u64 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+    )
+
+    let two : u64 -> u64 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+      signature  := "varies",
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := abi_duplicate,
+    at := (line := 9, text := "\"ly_send\""),
+    message := "The field is no part of the type, so it counts for equal types too.",
+  ),
+)
+
+let other_framework := (
+  id := "ABI.LINK.211",
+  source := raw """
+    let one : u64 -> u64 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+      framework  := "Foundation",
+      signature  := "varies",
+    )
+
+    let two : u32 -> u32 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+      signature  := "varies",
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := abi_duplicate,
+    at := (line := 11, text := "\"ly_send\""),
+    message := "Only the types may differ.",
+  ),
+)
+
+let other_bits := (
+  id := "ABI.LINK.212",
+  source := raw """
+    let one : u64 -> u32 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+      signature  := "varies",
+      defines    := 32,
+    )
+
+    let two : u32 -> u32 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+      signature  := "varies",
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := abi_duplicate,
+    at := (line := 11, text := "\"ly_send\""),
+    message := "Only the types may differ.",
+  ),
+)
+
+let few_bits := (
+  id := "ABI.LINK.213",
+  source := raw """
+    let send : u64 -> u32 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+      signature  := "varies",
+      defines    := 8,
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 7, text := "8"),
+    message := "The result has 32 bits.",
+  ),
+)
+
+let without_unsafe := (
+  id := "ABI.LINK.214",
+  source := raw """
+    let send : u64 -> u64 := foreign (
+      symbol     := "ly_send",
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+      signature  := "varies",
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ": u64 -> u64"),
+    message := "Only the caller knows that the type fits the call.",
+  ),
+)
+
+let other_word := (
+  id := "ABI.LINK.215",
+  source := raw """
+    let send : u64 -> u64 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+      signature  := "fixed",
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 6, text := "\"fixed\""),
+    message := "An import without the field has one signature.",
+  ),
+)
+
+let behind_bits := (
+  id := "ABI.LINK.216",
+  source := raw """
+    let send : u64 -> u32 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+      defines    := 32,
+      signature  := "varies",
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 7, text := "signature"),
+    message := "The field stands in front of defines.",
+  ),
+)
+
+let exported := (
+  id := "ABI.LINK.217",
+  source := raw """
+    let send : u64 -> u64 :=
+      | x -> x
+
+    let send_export := (
+      subject    := send,
+      direction  := "export",
+      symbol     := "ly_send",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      signature  := "varies",
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 11, text := "signature"),
+    message := "A function of the program has one signature.",
+  ),
+)
+
+let export_first := (
+  id := "ABI.LINK.218",
+  source := raw """
+    let send : u64 -> u64 :=
+      | x -> x
+
+    let send_export := (
+      subject    := send,
+      direction  := "export",
+      symbol     := "ly_send",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+
+    let call : u64 -> u64 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      signature  := "varies",
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := abi_duplicate,
+    at := (line := 14, text := "\"ly_send\""),
+    message := "The export gives the symbol one signature.",
+  ),
+)
+
+let export_last := (
+  id := "ABI.LINK.219",
+  source := raw """
+    let call : u64 -> u64 / unsafe := foreign (
+      symbol     := "ly_send",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      signature  := "varies",
+    )
+
+    let send : u64 -> u64 :=
+      | x -> x
+
+    let send_export := (
+      subject    := send,
+      direction  := "export",
+      symbol     := "ly_send",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := abi_duplicate,
+    at := (line := 15, text := "\"ly_send\""),
+    message := "The export gives the symbol one signature.",
+  ),
+)
+
+let plain_value := (
+  id := "ABI.LINK.220",
+  source := raw """
+    let change : u32 -> u32 :=
+      | x -> x
+
+    let desc := (
+      subject    : u32 -> u32,
+      direction  : str,
+      symbol     : str,
+      target     : str,
+      convention : str,
+      failure    : str,
+      signature  : str,
+    )
+
+    let note : desc := (
+      subject    := change,
+      direction  := "north",
+      symbol     := "ly_change",
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+      signature  := "fixed",
+    )
+
+    let call : u32 -> u32 := foreign (
+      symbol     := "ly_change",
+      target     := "aarch64-macos",
+      convention := "aapcs64",
+      failure    := "infallible",
+    )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+)

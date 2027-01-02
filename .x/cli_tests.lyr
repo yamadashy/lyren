@@ -388,7 +388,10 @@ let foreign_calls : u32 -> u32 -> bool -> u32 :=
     let shown := command dir (join dir (literal "calls"));
     let want  :=
       "5 6\n24 0.375 -2\n5 1 -7142857142 -6 0.625 6\nvalue (5000000000, false, true)\n";
-    let _     := ensure (is shown want) "Wrong native foreign calls.\n";
+    let _ := ensure (is shown want) "Wrong native foreign calls.\n";
+    let _ := match linux with
+      | true  -> 0
+      | false -> messages dir driver;
     let start := literal "let take : i32 -> i32 := foreign (symbol := \"abs\", ";
     let apple := literal "target := \"aarch64-macos\", ";
     let sysv  := literal "convention := \"sysv64\", ";
@@ -414,6 +417,18 @@ let foreign_calls : u32 -> u32 -> bool -> u32 :=
     let _       := save_with_core dir "abi.lyr" "num.(i32)" (append def main_fn);
     let msg     := buffer (check_result dir cmd 2);
     ensure (contains msg 0 "unsupported import") "Replayed a foreign call.\n"
+  )
+
+// Two calls of objc_msgSend, whose signature varies. Only a Mac has it.
+let messages : u32 -> u32 -> u32 :=
+  | dir driver -> (
+    let _ := file (literal "tests/full/foreign/messages.lyr")
+      |> save (join dir (literal "messages.lyr"));
+    let args := "messages.lyr\t--out\tmessages";
+    let _    := program_report dir driver args "   Built  " "messages"
+      |> way_is through_coda;
+    let shown := command dir (join dir (literal "messages"));
+    ensure (is shown "value 42\n") "Wrong answer of a method.\n"
   )
 
 // The full-dialect programs below import the core names each one uses.

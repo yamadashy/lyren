@@ -1,0 +1,55 @@
+// [[NSNumber numberWithUnsignedLongLong: 42] doubleValue]
+//
+// objc_msgSend takes and gives what the method takes and gives, so each form of method has
+// an import of its own. An object and a selector are pointers in C and numbers here, since
+// an import cannot give a pointer yet.
+let env.core.(num.(f64, u64), ptr.(ptr, unsafe))
+
+let objc := (
+  target     := "aarch64-macos",
+  convention := "aapcs64",
+  failure    := "infallible",
+  framework  := "Foundation",
+)
+
+// A text of C: up to 31 letters and zeros behind them, eight bytes in each number.
+let name := (
+  a : u64,
+  b : u64,
+  c : u64,
+  d : u64,
+)
+
+let c_name := layout c name
+
+let class_of : ptr c_name -> u64 / unsafe := foreign (symbol := "objc_getClass", ..objc)
+
+let selector : ptr c_name -> u64 / unsafe := foreign (
+  symbol := "sel_registerName",
+  ..objc
+)
+
+let message := (symbol := "objc_msgSend", ..objc, signature := "varies")
+
+// [class numberWithUnsignedLongLong: n]
+let make : u64 -> u64 -> u64 -> u64 / unsafe := foreign (..message,)
+
+// [number doubleValue]
+let read : u64 -> u64 -> f64 / unsafe := foreign (..message,)
+
+let main :=
+  | () -> (
+    // "NSNumber", "numberWithUnsignedLongLong:" and "doubleValue"
+    let name_1 := c_name (a := 8243102915230585678, b := 0, c := 0, d := 0);
+    let name_2 := c_name (
+      a := 7590661476724864366,
+      b := 7955443211266517108,
+      c := 8019898760451351653,
+      d := 3827566,
+    );
+    let name_3 := c_name (a := 7013904985858862948, b := 6649196, c := 0, d := 0);
+    with unsafe
+      let class  := class_of (ptr.from_ref name_1)
+      let number := make class (selector (ptr.from_ref name_2)) 42
+      read number (selector (ptr.from_ref name_3))
+  )

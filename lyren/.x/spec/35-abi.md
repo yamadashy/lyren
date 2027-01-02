@@ -172,7 +172,7 @@ let load : ptr u8 -> u8 / unsafe := foreign (
 1. `foreign` must be the entire body of a typed declaration, or each arm of a static target match (error elsewhere).
 2. Inputs and result must fit the target's C signature and effects must match the failure policy (`state r` allowed for declared [writes](#borrowed-results)). The row cannot name host effects or program operations (foreign functions make no requests for [handlers](28-computation.md#handlers-by-clauses); name `unsafe` for unmediated I/O or memory effects).
 3. Known contracts check per [native agreement](#native-signature-agreement); `foreign` marks the trust boundary whose author vouches for signature and memory safety (unlike `extern`, which only suggests linkage: cross-package Lyren links checked interfaces without `foreign`, while static hand-written assembly needs `foreign`; `{pub}`, C export bindings and `foreign` are independent; a bodyless `let` declares an [operation](28-computation.md#operations)).
-4. Signatures with raw pointer inputs must include `unsafe` (callers discharge via `with unsafe`); any other signature may include it too.
+4. Signatures with raw pointer inputs must include `unsafe` (callers discharge via `with unsafe`), and so must one that [varies](#functions-whose-signature-varies); any other signature may include it too.
 5. Calling a declaration lacking an arm for the build target fails before codegen; uncalled declarations do not.
 6. `comptime` and the reference evaluator reject foreign calls (never substituting them).
 7. `with unsafe` grants no purity proof: foreign calls execute exactly as often and in source order (never dropped, CSE'd, reordered or evaluated at build time, including in guards and top-level values).
@@ -236,6 +236,42 @@ With only the wrapper, an SDK missing CoreGraphics must fail at link.
 A Linux build selecting a different arm needs no macOS SDK. See the
 [descriptor cases](../tests/abi/link/metadata.lyr).
 
+### Functions whose signature varies
+
+`objc_msgSend` of macOS calls the method that its inputs name. It takes what that method
+takes and gives what it gives, so it has no signature of its own. Each import states the
+one of its calls, and `signature := "varies"` says so:
+
+```lyren
+let env.core.(num.(u64), ptr.(unsafe))
+
+let message := (
+  symbol     := "objc_msgSend",
+  target     := "aarch64-macos",
+  convention := "aapcs64",
+  failure    := "infallible",
+  framework  := "Foundation",
+  signature  := "varies",
+)
+
+let count : u64 -> u64 -> u64 / unsafe := foreign (..message,)
+
+let item : u64 -> u64 -> u64 -> u64 / unsafe := foreign (..message,)
+```
+
+1. The field is for imports only, on every target. It stands behind `framework` and in front
+   of any result metadata, and `"varies"` is its only value. Without it a function has one
+   signature.
+2. The declaration must name `unsafe`, also without a pointer. Each type is checked as that
+   of any import, but nothing compares it with what the function takes. The caller vouches
+   for that.
+3. Imports of one symbol for a target that all have the field may have different types, also
+   with different effects. Each call uses the type of its own import. All other fields have
+   to be [the same](#binding-and-target-selection).
+4. The field overrides no known signature. Beside an import without it or an export of the
+   same symbol for the same target it is an error at the later symbol.
+5. A function with `...` in C has one signature, and the field is not for it.
+
 ### Sharing a binding profile
 
 Share descriptor fields via ordinary named products, [spread](02-language.md#labels-spread-and-assignment) and [staging](09-types.md):
@@ -284,8 +320,9 @@ A declaration may have multiple bindings with distinct symbols. An export is uni
 function, so a program may import one symbol more than once, as two packages that wrap one
 library do. All imports of a symbol for a target have to say the same: the type with its
 effects, where an alias is the type that it names, and every field, also an omitted one.
+Only the types may differ if each import says that the [signature varies](#functions-whose-signature-varies).
 One that differs is rejected at its symbol. So no order of the modules decides what a
-call may do, and the imports are interchangeable:
+call may do, and imports of one type are interchangeable:
 
 ```lyren
 let change_export := (

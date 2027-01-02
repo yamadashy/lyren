@@ -79,7 +79,9 @@ no retained addresses and at most 1 MiB of C stack including callees.
 A function in a framework of macOS says so with the
 [framework field](../.x/spec/35-abi.md#macos-frameworks). Each import that the program
 reaches brings its framework into the object file, and the driver names these to the linker
-([display.lyr](../../tests/full/foreign/display.lyr)). The
+([display.lyr](../../tests/full/foreign/display.lyr)). A function whose
+[signature varies](../.x/spec/35-abi.md#functions-whose-signature-varies) has an import
+for each type ([messages.lyr](../../tests/full/foreign/messages.lyr)). The
 [Accelerate example](../std/autograd/README.md#apple-accelerate) has adapters in C and
 still needs its linker script for these.
 
