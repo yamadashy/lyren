@@ -320,6 +320,7 @@ Written on the evening of 28 December 2026. Comment on a PR to take a row.
 | `=` compares wherever `bool` is expected, including behind a loan | Drafts [#5024](https://github.com/lyren-lang/lyren/pull/5024), [#5025](https://github.com/lyren-lang/lyren/pull/5025) (accepts 3 currently refused guards), [#5026](https://github.com/lyren-lang/lyren/pull/5026) never ran |
 | Cross-OS paths (suites still hardcode Debian/macOS paths) | [#5033](https://github.com/lyren-lang/lyren/issues/5033) (Linux), [Windows without WSL](GOALS.md#windows-without-wsl) |
 | Template vs browser parsing on edge fixed texts | [Compare comment ends, titles and attributes in a browser](../lyren/std/html.md#comparing-a-template-with-a-browser). The [label tests](../tests/stdlib/html/labels.lyr) cover the first attribute and quoted `>`. Check entity spellings beyond the five emitted by the library next. |
+| C code of a package ([#11019](https://github.com/lyren-lang/lyren/issues/11019)): libraries have [objects](../lyren/build/objects.md), and an import can name a [library of macOS](../lyren/.x/spec/35-abi.md#macos-libraries) | `env.std.linalg` on top of both, and a name in the build file for a system library that only the C code of a package uses |
 | Coda room for larger modules | [#5028](https://github.com/lyren-lang/lyren/pull/5028) crashes on macOS with 32 MiB |
 | Missing imports: display-only guide blocks, non-Markdown site code, import-free editor docs unchecked | [Missing imports](../lyren/build/commands.md#missing-imports) |
 

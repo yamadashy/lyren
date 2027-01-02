@@ -475,6 +475,9 @@ let main : u32 -> u32 :=
 // lyren/compiler/dependent/matches.md, bring lsp_render from 656611 to 728443 bytes, 64891
 // above 648 KiB, and specialize from 668934 to 739294, 59358 above 664 KiB, on x86-64
 // Linux. Both hold the checker. The new limits leave them 8 and 14 KiB.
+// Reading the header and the symbols of an object, linking the objects of libraries and
+// the errors for them, see lyren/build/objects.md, bring lyr from 1126298 to 1189709 bytes
+// on x86-64 Linux, 18253 above 1144 KiB. The new limit leaves 6323 bytes.
 let limits : [(bytes, u32)] := [
   ("aarch64_linux", 688),
   ("arms", 128),
@@ -522,7 +525,7 @@ let limits : [(bytes, u32)] := [
   ("lsp_settle", 764),
   ("lsp_syntax", 376),
   ("lsp_types", 128),
-  ("lyr", 1144),
+  ("lyr", 1168),
   ("lyr-check", 160),
   ("lyr-guard", 1),
   ("lyr-sys", 32),

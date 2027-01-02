@@ -359,8 +359,11 @@ let checked_target : target -> u32 :=
     let _ := checked_name name;
     let _ := checked_path path;
     match item with
-      | lib (contracts := names, ..) -> checked_names false names
-      | external (..)                -> refuse_field 5 name
+      | lib (contracts := names, objects := objects, ..) -> (
+        let _ := checked_names false names;
+        checked_objects name objects
+      )
+      | external (..) -> refuse_field 5 name
       | generated (tool := pin, arguments := arguments, inputs := inputs, ..) -> (
         let _ := checked_tool pin;
         let _ := checked_arguments arguments;
@@ -368,6 +371,34 @@ let checked_target : target -> u32 :=
       )
       | _                                                                     -> 0
   )
+
+// A target has at most one object, a file below the package. Its name is one of those that
+// foreign takes, see lyren/elaborate/binding_words.lyr. An error stands at the library,
+// since the name of a target may be the same bytes as one of this file.
+let checked_objects : bytes -> [(target : bytes, file : bytes)] -> u32 :=
+  | library objects -> match objects with
+    | [] -> 0
+    | [(target := machine, file := path), ..rest] -> (
+      let _ := checked_machine library machine
+        ["aarch64-macos", "x86_64-linux-none", "thumbv7m-none-eabi"];
+      let _ := checked_place path;
+      let _ := checked_once library machine rest;
+      checked_objects library rest
+    )
+
+let checked_machine : bytes -> bytes -> [bytes] -> u32 :=
+  | library machine names -> match names with
+    | [] -> refuse_field 5 library
+    | [name, ..rest] -> match compare_text machine name with
+      | same      -> 0
+      | different -> checked_machine library machine rest
+
+let checked_once : bytes -> bytes -> [(target : bytes, file : bytes)] -> u32 :=
+  | library machine rest -> match rest with
+    | [] -> 0
+    | [(target := other, file := _), ..more] -> match compare_text machine other with
+      | same      -> refuse_field 5 library
+      | different -> checked_once library machine more
 
 // Each input is a file below the package, named once.
 let checked_inputs : [bytes] -> u32 :=
@@ -469,7 +500,7 @@ let target_name : target -> bytes :=
     | generated (name := name, ..) -> name
     | external (name := name, ..)  -> name
 
-// Local dependencies must agree in kind, name, path, contracts and dependencies.
+// Local dependencies must agree in kind, name, path, contracts, objects and dependencies.
 let compare_target : target -> target -> comparison :=
   | item compared -> match one_target item compared with
     | true  -> same
@@ -489,7 +520,10 @@ let compare_parts : target -> target -> comparison :=
     let kinds     := compare_text (kind_text row_kind) (kind_text compared_kind);
     let named     := both kinds (compare_text name compared_name);
     let contracts := compare_texts (contracts_of item) (contracts_of compared);
-    match both (both named contracts) (compare_text path compared_path) with
+    let objects   := compare_texts (objects_of item |> object_texts)
+      (objects_of compared |> object_texts);
+    let lists := both contracts objects;
+    match both (both named lists) (compare_text path compared_path) with
       | different -> different
       | same      -> compare_targets deps compared_deps
   )
@@ -498,6 +532,18 @@ let contracts_of : target -> [bytes] :=
   | item -> match item with
     | lib (contracts := names, ..) -> names
     | _                            -> []
+
+let objects_of : target -> [(target : bytes, file : bytes)] :=
+  | item -> match item with
+    | lib (objects := objects, ..) -> objects
+    | _                            -> []
+
+// The target and the file of each object, one behind the other.
+let object_texts : [(target : bytes, file : bytes)] -> [bytes] :=
+  | objects -> match objects with
+    | [] -> []
+    | [(target := machine, file := path), ..rest] ->
+      [machine, path, ..object_texts rest]
 
 let kind_text : kind -> bytes :=
   | row_kind -> match row_kind with
@@ -601,6 +647,7 @@ let target_rows : bytes -> [target] -> u32 :=
       let _ := finish_row item;
       let _ := dependency_rows name label deps;
       let _ := input_rows "contract" path (contracts_of item);
+      let _ := object_rows (objects_of item);
       target_rows label rest
     )
 
@@ -628,6 +675,14 @@ let input_rows : bytes -> bytes -> [bytes] -> u32 :=
     | [path, ..rest] -> (
       let _ := row tag [name, path];
       input_rows tag name rest
+    )
+
+let object_rows : [(target : bytes, file : bytes)] -> u32 :=
+  | objects -> match objects with
+    | [] -> 0
+    | [(target := machine, file := path), ..rest] -> (
+      let _ := row "object" [machine, path];
+      object_rows rest
     )
 
 // A local dependency carries this package's label and an external one the
